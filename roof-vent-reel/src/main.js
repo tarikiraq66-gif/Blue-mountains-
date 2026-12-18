@@ -19,7 +19,10 @@ window.setupScene = async (id, opts = {}) => {
   await Promise.all(['600', '700', '800'].map((w) => document.fonts.load(`${w} 40px Montserrat`)));
   const def = SCENES[id];
   if (!def) throw new Error('unknown scene ' + id);
-  const clean = !!opts.clean;
+  // plate: picture only (no captions/logo/presenter); callouts are still built, hidden, and their
+  // projected anchors are returned per frame so Remotion can draw them.
+  const plate = !!opts.plate;
+  const clean = !!opts.clean || plate;
   const split = !clean && def.layout.split ? def.layout.split : null;
   const glH = clean ? (def.layout.split || H) : (split || H);
 
@@ -47,13 +50,14 @@ window.setupScene = async (id, opts = {}) => {
   }
 
   const overlay = new Overlay(document.getElementById('overlay'), { width: W, height: clean ? glH : H, glTop: 0, glWidth: W, glHeight: glH });
-  const ctx = { renderer, W, H: glH, overlay, clean, split, opts };
+  overlay.root.style.visibility = plate ? 'hidden' : 'visible';
+  const ctx = { renderer, W, H: glH, overlay, clean: !!opts.clean, split, opts };
   const built = await def.build(ctx);
   if (!clean) {
     if (def.logo !== false) overlay.logo(def.logo || {});
     overlay.setCaptions(def.captions, { y: split ? split : def.captionY ?? 1500 });
   }
-  current = { def, built, renderer, overlay, split, pres, clean };
+  current = { def, built, renderer, overlay, split, pres, clean, plate };
   return { id, frames: def.frames, start: def.start, glH };
 };
 
@@ -67,7 +71,12 @@ window.renderFrame = async (i, presenterSrc) => {
   const o = built.update(t) || {};
   built.pipeline.render(built.scene, built.camera, { ...o, time: t });
   overlay.update(t, built.camera);
-  return true;
+  if (!current.plate) return true;
+  return overlay.labels.map((L) => {
+    const a = typeof L.anchor === 'function' ? L.anchor(t) : L.anchor;
+    const [x, y, z] = overlay.project(a, built.camera);
+    return { x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10, z, html: L.e.innerHTML, kind: L.kind || 'light', t0: L.t0 ?? 0, t1: L.t1 ?? null, dx: L.dx || 0, dy: L.dy || 0, leader: L.leader !== false };
+  });
 };
 
 window.stageReady = true;

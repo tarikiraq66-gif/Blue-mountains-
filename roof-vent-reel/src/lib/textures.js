@@ -247,3 +247,82 @@ export function softDot() {
   cache.set('dot', t);
   return t;
 }
+
+/** Vertical board-and-batten siding. One tile = 1 m (two boards, battens every 0.5 m). */
+export function batten(tint = '#eeefec') {
+  return memo('batten' + tint, () => {
+    const S = 512;
+    const [c, x] = canvas(S, S);
+    const base = new THREE.Color(tint);
+    const hex = (k) => '#' + base.clone().multiplyScalar(k).getHexString();
+    x.fillStyle = hex(0.97);
+    x.fillRect(0, 0, S, S);
+    const n = makeNoise2D(17);
+    const img = x.getImageData(0, 0, S, S);
+    for (let j = 0; j < S; j++) for (let i = 0; i < S; i++) {
+      const v = n(i * 0.25, j * 0.004) * 5 + n(i * 0.02, j * 0.02) * 4;
+      const o = (j * S + i) * 4;
+      img.data[o] += v; img.data[o + 1] += v; img.data[o + 2] += v;
+    }
+    x.putImageData(img, 0, 0);
+    for (const bx of [0, S / 2]) {
+      const w = 26;
+      const g = x.createLinearGradient(bx - w / 2 - 6, 0, bx + w / 2 + 8, 0);
+      g.addColorStop(0, hex(0.97)); g.addColorStop(0.12, hex(0.86));
+      g.addColorStop(0.2, hex(1.04)); g.addColorStop(0.78, hex(1.0));
+      g.addColorStop(0.86, hex(0.7)); g.addColorStop(1, hex(0.95));
+      x.fillStyle = g;
+      x.fillRect(bx - w / 2 - 6, 0, w + 14, S);
+      if (bx === 0) { x.fillStyle = g; x.save(); x.translate(S, 0); x.fillRect(-w / 2 - 6, 0, w + 14, S); x.restore(); }
+    }
+    grain(x, S, S, 6, 23);
+    return toTexture(c);
+  });
+}
+
+/** Earth strata for the side of a diorama slab: u tiles every 8 m, v spans the full depth (0 bottom .. 1 top). */
+export function earth() {
+  return memo('earth', () => {
+    const Wd = 1024, Ht = 512;
+    const [c, x] = canvas(Wd, Ht);
+    const n = makeNoise2D(29);
+    const bands = [
+      [0.0, '#3a2a22'], [0.3, '#5a3f2f'], [0.55, '#77553e'], [0.74, '#62442f'],
+      [0.86, '#43301f'], [0.915, '#33251c'], [1.0, '#eef3fa'],
+    ];
+    const img = x.createImageData(Wd, Ht);
+    const cols = bands.map(([p, h]) => [p, new THREE.Color(h)]);
+    for (let j = 0; j < Ht; j++) {
+      for (let i = 0; i < Wd; i++) {
+        const u = i / Wd;
+        const wob = n(Math.cos(u * Math.PI * 2) * 2, Math.sin(u * Math.PI * 2) * 2 + j * 0.004) * 0.03;
+        const v = 1 - j / Ht + wob;
+        let k = 0;
+        while (k < cols.length - 2 && v > cols[k + 1][0]) k++;
+        const [p0, c0] = cols[k], [p1, c1] = cols[k + 1];
+        const t = Math.min(1, Math.max(0, (v - p0) / (p1 - p0)));
+        const sharp = k === cols.length - 2 ? Math.min(1, Math.max(0, (t - 0.25) * 8)) : t * t * (3 - 2 * t);
+        const r = c0.r + (c1.r - c0.r) * sharp, g = c0.g + (c1.g - c0.g) * sharp, b = c0.b + (c1.b - c0.b) * sharp;
+        const strata = 1 + Math.sin((v + n(i * 0.01, 3) * 0.02) * 90) * 0.035;
+        const s = strata * (1 + n(i * 0.05, j * 0.05) * 0.1 + n(i * 0.3, j * 0.3) * 0.04);
+        const o = (j * Wd + i) * 4;
+        // the colour stops are sRGB hex; write them back as sRGB bytes
+        const toS = (c) => 255 * (c <= 0.0031308 ? c * 12.92 : 1.055 * Math.pow(c, 1 / 2.4) - 0.055);
+        img.data[o] = Math.min(255, toS(r) * s); img.data[o + 1] = Math.min(255, toS(g) * s); img.data[o + 2] = Math.min(255, toS(b) * s); img.data[o + 3] = 255;
+      }
+    }
+    x.putImageData(img, 0, 0);
+    const r = rng(41);
+    for (let k = 0; k < 140; k++) { // embedded stones
+      const px = r() * Wd, py = Ht * (0.2 + r() * 0.65), s = 3 + r() * r() * 12;
+      const l = 70 + r() * 50;
+      x.fillStyle = `rgba(${l + 25},${l + 10},${l},0.55)`;
+      x.beginPath(); x.ellipse(px, py, s * 1.4, s, r() * 3, 0, Math.PI * 2); x.fill();
+      x.fillStyle = 'rgba(20,12,8,0.4)';
+      x.beginPath(); x.ellipse(px + 1, py + s * 0.6, s * 1.3, s * 0.3, 0, 0, Math.PI * 2); x.fill();
+    }
+    const t = toTexture(c);
+    t.wrapT = THREE.ClampToEdgeWrapping;
+    return t;
+  });
+}

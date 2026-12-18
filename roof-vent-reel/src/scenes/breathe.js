@@ -3,7 +3,8 @@
 // and a Dec→Mar ticker while the snow keeps piling up around it.
 import * as THREE from 'three';
 import { Pipeline, remap, easeInOut, col, clamp, lerp, makeNoise2D, fbm } from '../lib/core.js';
-import { makeSky, makeEnvironment, addLights, makeGround, makeForest, scatter, makeHills, makeSnowfall } from '../lib/world.js';
+import { makeGround, makeForest, scatter, makeHills, makeSnowfall } from '../lib/world.js';
+import { setupDusk, DUSK } from '../lib/style.js';
 import { materials, makeRaisedVent, SnowLayer } from '../lib/models.js';
 import { Flow } from '../lib/flow.js';
 import { v3 } from '../lib/overlay.js';
@@ -21,20 +22,17 @@ export default {
   async build({ renderer, W, H, overlay, clean }) {
     const M = materials();
     const scene = new THREE.Scene();
-    const sun0 = v3(-0.8, 0.38, 0.25), sun1 = v3(0.55, 0.62, 0.3);
-    scene.environment = makeEnvironment(renderer, { sunDir: v3(0, 0.6, 0.3) });
-    scene.environmentIntensity = 0.45;
-    scene.fog = new THREE.Fog(col('#cfe3f3'), 60, 380);
-    const sky = makeSky({ sunDir: sun0, top: '#3a7bc4', mid: '#85b5e0', horizon: '#d2e5f4' });
-    scene.add(sky);
-    const { sun } = addLights(scene, { sunDir: sun0, sunIntensity: 3.4, shadowBox: 6, shadowCenter: v3(0, 0.5, -1), hemiIntensity: 0.42, bias: -0.0002 });
+    // the moonlight key swings across the sky (time passing through the winter)
+    const sun0 = v3(-0.8, 0.45, 0.25), sun1 = v3(0.55, 0.65, 0.3);
+    const env = setupDusk(scene, renderer, { keyDir: sun0, keyIntensity: 2.5, hemiIntensity: 0.8, envIntensity: 0.6, shadowBox: 6, shadowCenter: v3(0, 0.5, -1), bias: -0.0002, fogNear: 60, fogFar: 380 });
+    const { sun, sky } = env;
 
     const pitch = 0.5, theta = Math.atan(pitch);
     const roof = new THREE.Group();
     roof.rotation.x = theta;
     scene.add(roof);
     const OFF = 3.2, LEN = 13;
-    const shingleMat = new THREE.MeshStandardMaterial({ map: tex.shingles(), roughness: 0.82 });
+    const shingleMat = new THREE.MeshStandardMaterial({ map: tex.shingles('#2b2e33'), roughness: 0.82 });
     shingleMat.map.repeat.set(30, LEN);
     const deck = new THREE.Mesh(new THREE.BoxGeometry(30, 0.1, LEN), [M.trim, M.trim, shingleMat, M.trim, M.trim, M.trim]);
     deck.position.set(0, -0.05, OFF);
@@ -65,8 +63,8 @@ export default {
     ground.position.y = -8;
     scene.add(ground);
     scene.add(makeForest(scatter(170, { x0: -80, x1: 80, z0: -95, z1: -14, seed: 51, minS: 1.6, maxS: 3.0 }), { seed: 12, y: () => -8 }));
-    scene.add(makeHills({ z: -240, count: 9, height: 70 }));
-    const snowfall = makeSnowfall({ count: 9000, box: [22, 14, 22], center: [0, 3, 0], size: 0.05, fall: 1.5, wind: 0.7, viewportHeight: H, fov: 30, near: 1.4 });
+    scene.add(makeHills({ z: -240, count: 9, height: 70, color: '#41557f' }));
+    const snowfall = makeSnowfall({ count: 6000, box: [22, 14, 22], center: [0, 3, 0], size: 0.05, fall: 1.5, wind: 0.7, viewportHeight: H, fov: 30, near: 1.4 });
     scene.add(snowfall);
 
     // breathing airflow from all four sides of the louvers
@@ -120,8 +118,7 @@ export default {
         // sun crosses the sky (time passing)
         sd.lerpVectors(sun0, sun1, easeInOut(k)).normalize();
         sun.position.copy(sun.target.position).addScaledVector(sd, 60);
-        sky.material.uniforms.uSunDir.value.copy(sd);
-        sky.material.uniforms.uTime.value = t;
+        env.update(t);
         snowfall.update(t);
         snow.update(0, lerp(0.62, 1.0, k));
         // breathing rhythm

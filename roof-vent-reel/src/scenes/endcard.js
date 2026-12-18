@@ -1,64 +1,64 @@
 // Scene H (0:22.4–0:26.75, full frame end card): "Book your free assessment" + "and find out if you
 // qualify / for an Enbridge rebate up to $1,200."
-// Golden-hour hero shot of a well-ventilated home: even snow on the roof, raised vents breathing,
-// warm windows. The rebate amount counts up.
+// Blue-hour diorama: the farmhouse on a floating slab of snowy ground, warm windows and porch light,
+// both raised vents breathing. Slow keyframed turntable. Logo, headline and captions come from Remotion.
 import * as THREE from 'three';
-import { Pipeline, remap, easeInOut, easeOut, col, clamp, lerp } from '../lib/core.js';
-import { makeSky, makeEnvironment, addLights, makeGround, makeForest, scatter, makeHills, makeSnowfall } from '../lib/world.js';
-import { makeHouse, makeSnowSlab, materials } from '../lib/models.js';
+import { Pipeline, remap, easeInOut, lerp } from '../lib/core.js';
+import { makeForest, scatter, makeSnowfall, makeDiorama } from '../lib/world.js';
+import { makeHouse } from '../lib/models.js';
+import { setupDusk, addWindowSpill, FARMHOUSE, WING } from '../lib/style.js';
 import { Flow } from '../lib/flow.js';
 import { v3 } from '../lib/overlay.js';
-
-const countUp = (el, dt) => {
-  const span = el.querySelector('.hl');
-  if (!span) return;
-  const n = Math.round((1200 * easeOut(clamp(dt / 0.9))) / 10) * 10;
-  span.textContent = '$' + n.toLocaleString('en-CA');
-};
 
 export default {
   id: 'endcard',
   start: 673,
-  frames: 127,
+  frames: 130,
   layout: { full: true },
   logo: false,
   captionY: 1560,
   captions: [
     [0, 1.3667, 'and find out<br>if you qualify'],
-    [1.3667, 9, 'for an Enbridge rebate<br>up to <span class="hl">$0</span>', countUp],
+    [1.3667, 9, 'for an Enbridge rebate<br>up to <span class="hl">$1,200</span>'],
   ],
-  async build({ renderer, W, H, overlay, clean }) {
+  async build({ renderer, W, H }) {
     const scene = new THREE.Scene();
-    const sunDir = v3(-0.62, 0.3, 0.72);
-    scene.environment = makeEnvironment(renderer, { sunDir, top: '#5a86bd', mid: '#b4c9e0', horizon: '#f4dcc6', sun: '#ffd7a8' });
-    scene.environmentIntensity = 0.5;
-    scene.fog = new THREE.Fog(col('#ead9cb'), 110, 420);
-    const sky = makeSky({ sunDir, top: '#3f6fae', mid: '#b9bfd8', horizon: '#f6cda6', sun: '#ffc98a', cloud: 0.6 });
-    scene.add(sky);
-    addLights(scene, { sunDir, sunColor: '#ffd2a1', sunIntensity: 3.0, shadowBox: 22, shadowCenter: v3(0, 4, 0), hemiSky: '#c9daf0', hemiGround: '#f2e9e0', hemiIntensity: 0.5 });
+    const env = setupDusk(scene, renderer, { shadowBox: 20, shadowCenter: v3(1, 3, 0), keyIntensity: 1.9, fogNear: 160, fogFar: 600, backdrop: { glowY: 0.62 } });
 
-    materials().glassWarm.emissiveIntensity = 1.85;
-    const ventSpots = [{ x: -3.0, z: -1.05 }, { x: 3.0, z: -1.05 }];
+    const slab = makeDiorama({ w: 30, d: 21, depth: 4.2, seed: 11 });
+    slab.position.set(1.3, 0, 0.2);
+    scene.add(slab);
+
+    const ventSpots = [{ x: -2.7, z: -0.9 }, { x: 2.7, z: -0.9 }];
     const house = makeHouse({
-      wall: 'brick', wallTint: '#8f3e2c', warm: [0, 2, 3, 5, 6, 9, 10], heat: 0.3,
-      snow: { thickness: 0.32, seed: 3, front: {}, back: {} },
-      chimney: { x: 3.9, z: -1.4, w: 0.95 },
+      ...FARMHOUSE, warm: [0, 2, 3, 4, 5, 6, 7, 9, 12], heat: 0.3,
+      snow: { thickness: 0.34, seed: 3, front: {}, back: {} },
+      chimney: { x: 3.6, z: -1.6, w: 0.9 },
       vents: ventSpots,
     });
+    house.group.position.set(-2, 0, -1.5);
     scene.add(house.group);
-    house.vents.forEach((v) => v.scale.setScalar(1.35));
+    house.vents.forEach((v) => v.scale.setScalar(1.3));
+    addWindowSpill(house.group, { W: 11, D: 8 });
+    const wing = makeHouse({ ...WING, warm: [0, 1], snow: { thickness: 0.3, seed: 8, front: {}, back: {} } });
+    wing.group.position.set(-2 + 5.5 + 3.0, 0, -2.0);
+    scene.add(wing.group);
+    addWindowSpill(wing.group, { W: 6.2, D: 6.6, intensity: 3, xs: [0] });
 
-    scene.add(makeGround({ amp: 0.3 }));
-    const bank = makeSnowSlab(14, 0.6, 1.4, { seed: 5, r: 0.45 });
-    bank.position.set(0, 0, 5.6);
-    scene.add(bank);
-    scene.add(makeForest(scatter(110, { x0: -80, x1: 80, z0: -110, z1: -32, seed: 61, minS: 1.3, maxS: 2.5 }), { seed: 21 }));
-    scene.add(makeForest([{ x: -10.5, z: 1.5, s: 1.7 }, { x: 10.8, z: 0.5, s: 1.8 }, { x: -13, z: -3, s: 2.1 }, { x: 13.5, z: -4, s: 2.2 }], { seed: 22 }));
-    scene.add(makeHills({ z: -250, count: 8, height: 75, color: '#9fb4cc' }));
-    const snowfall = makeSnowfall({ count: 6000, box: [50, 30, 50], center: [0, 10, 12], size: 0.1, fall: 1.1, wind: 0.4, viewportHeight: H, fov: 32, near: 2.0 });
+    // shovelled walkway to the porch
+    const walk = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.1, 7.6), new THREE.MeshStandardMaterial({ color: '#b9b4ae', roughness: 0.85 }));
+    walk.position.set(-2, 0.04, 6.9);
+    walk.receiveShadow = true;
+    scene.add(walk);
+
+    scene.add(makeForest([
+      ...scatter(16, { x0: -13, x1: 15.5, z0: -9.2, z1: -6.2, seed: 61, minS: 0.6, maxS: 1.05 }),
+      { x: -10.6, z: -3.5, s: 0.9 }, { x: -12.2, z: 1.5, s: 0.75 }, { x: 13.6, z: -2.5, s: 0.85 }, { x: 14.2, z: 2.8, s: 0.7 },
+      { x: -11.8, z: 7.8, s: 0.6 }, { x: 13.8, z: 8.2, s: 0.55 },
+    ], { seed: 21 }));
+    const snowfall = makeSnowfall({ count: 1600, box: [40, 26, 40], center: [1, 9, 2], size: 0.075, fall: 1.0, wind: 0.35, viewportHeight: H, fov: 30, near: 2.0 });
     scene.add(snowfall);
 
-    // gentle breathing from both roof vents
     scene.updateMatrixWorld(true);
     const paths = [];
     house.vents.forEach((holder, vi) => {
@@ -76,36 +76,26 @@ export default {
         });
       }
     });
-    const flow = new Flow(paths, { color: '#bfefff', intensity: 1.5, viewportHeight: H, fov: 32, trail: 10, trailGap: 0.014 });
+    const flow = new Flow(paths, { color: '#bfefff', intensity: 1.6, viewportHeight: H, fov: 30, trail: 10, trailGap: 0.014 });
     scene.add(flow.points);
 
-    const camera = new THREE.PerspectiveCamera(32, W / H, 0.5, 700);
-    const pipeline = new Pipeline(renderer, W, H, { bloom: { strength: 0.55, radius: 0.6, threshold: 1.25 }, vignette: 0.36 });
-
-    if (!clean) {
-      const scrim = overlay.el('div', 'cta-scrim');
-      const head = overlay.el('div', 'cta');
-      head.style.top = '120px';
-      head.innerHTML = `<img src="/assets/logo.png" style="width:430px;filter:drop-shadow(0 10px 24px rgba(40,20,10,.35))"><div class="head">Book your free assessment</div>`;
-      overlay.widget((t) => {
-        const k = easeOut(remap(t, 0, 0.5));
-        head.style.opacity = k;
-        scrim.style.opacity = 0.35 + 0.65 * k;
-        head.style.transform = `translateY(${(1 - k) * -20}px)`;
-      });
-    }
+    const camera = new THREE.PerspectiveCamera(34, W / H, 0.5, 900);
+    const pipeline = new Pipeline(renderer, W, H, { bloom: { strength: 0.7, radius: 0.6, threshold: 1.15 }, vignette: 0.4, saturation: 1.08 });
+    const target = v3(1.2, 4.4, 0);
 
     return {
       scene, camera, pipeline,
       update(t) {
+        // keyframed turntable: ease from a 3/4 view round to nearly frontal, with a slow push-in
         const k = easeInOut(remap(t, 0, 4.23));
-        camera.position.set(lerp(-2.4, 0.8, k), lerp(9.6, 10.2, k), lerp(45, 40, k));
-        camera.lookAt(lerp(-0.3, 0.2, k), lerp(5.7, 6.0, k), 0);
+        const a = lerp(-0.5, -0.12, k), r = lerp(78, 70, k), el = lerp(0.36, 0.3, k);
+        camera.position.set(target.x + Math.sin(a) * r * Math.cos(el), target.y + Math.sin(el) * r, target.z + Math.cos(a) * r * Math.cos(el));
+        camera.lookAt(target.x, lerp(4.2, 4.6, k), target.z);
         camera.updateMatrixWorld();
         snowfall.update(t);
-        sky.material.uniforms.uTime.value = t;
+        env.update(t);
         flow.update(t, () => 0.55 + 0.45 * Math.sin(t * Math.PI * 2 / 1.4));
-        return { exposure: 0.9 };
+        return { exposure: 1.05 };
       },
     };
   },

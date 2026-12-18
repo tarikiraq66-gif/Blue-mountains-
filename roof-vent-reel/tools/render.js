@@ -20,6 +20,8 @@ async function main() {
   const { server, port } = await serve(ROOT);
   const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
   const clean = flag('clean');
+  const plate = flag('plate');
+  const suffix = plate ? '_plate' : clean ? '_clean' : '';
   try {
     const page = await browser.newPage({ viewport: { width: 1080, height: 1920 }, deviceScaleFactor: 1 });
     page.on('console', (m) => { if (['error', 'warning'].includes(m.type())) console.log('[page]', m.text()); });
@@ -31,23 +33,24 @@ async function main() {
     for (const id of ids) {
       await page.goto(`http://127.0.0.1:${port}/`);
       await page.waitForFunction(() => window.stageReady === true);
-      const info = await page.evaluate(([id, clean]) => window.setupScene(id, { clean }), [id, clean]);
+      const info = await page.evaluate(([id, clean, plate]) => window.setupScene(id, { clean, plate }), [id, clean, plate]);
       const el = await page.$('#frame');
       const presDir = path.join(OUT, 'presenter', id);
-      const presSrc = (i) => (fs.existsSync(presDir) ? `/out/presenter/${id}/${String(i + 1).padStart(4, '0')}.jpg` : null);
+      const presSrc = (i) => (!plate && fs.existsSync(presDir) ? `/out/presenter/${id}/${String(i + 1).padStart(4, '0')}.jpg` : null);
       const stills = opt('stills');
       if (stills) {
         fs.mkdirSync(path.join(OUT, 'stills'), { recursive: true });
         for (const s of stills.split(',')) {
           const i = Math.round(parseFloat(s) * 30);
           await page.evaluate(([i, src]) => window.renderFrame(i, src), [i, presSrc(i)]);
-          const file = path.join(OUT, 'stills', `${id}${clean ? '_clean' : ''}_${s}.jpg`);
+          const file = path.join(OUT, 'stills', `${id}${suffix}_${s}.jpg`);
           await el.screenshot({ path: file, type: 'jpeg', quality: 92 });
           console.log('still', file);
         }
         continue;
       }
-      const dir = path.join(OUT, clean ? 'clean' : 'scenes');
+      const dir = path.join(OUT, plate ? 'plates' : clean ? 'clean' : 'scenes');
+      const data = [];
       fs.mkdirSync(dir, { recursive: true });
       const file = path.join(dir, `${id}.mp4`);
       const ff = spawn('ffmpeg', ['-y', '-v', 'error', '-f', 'image2pipe', '-framerate', '30', '-c:v', 'mjpeg', '-i', '-',
@@ -55,12 +58,13 @@ async function main() {
       const t0 = Date.now();
       const n = Number(opt('frames', info.frames));
       for (let i = 0; i < n; i++) {
-        await page.evaluate(([i, src]) => window.renderFrame(i, src), [i, presSrc(i)]);
+        data.push(await page.evaluate(([i, src]) => window.renderFrame(i, src), [i, plate ? null : presSrc(i)]));
         const buf = await el.screenshot({ type: 'jpeg', quality: 96 });
         if (!ff.stdin.write(buf)) await new Promise((r) => ff.stdin.once('drain', r));
         if (i % 15 === 0) console.log(`${id} ${i + 1}/${n}  ${((Date.now() - t0) / (i + 1) / 1000).toFixed(2)}s/frame`);
       }
       ff.stdin.end();
+      if (plate) fs.writeFileSync(path.join(dir, `${id}.json`), JSON.stringify({ id, frames: n, start: info.start, height: info.glH, labels: data }));
       await new Promise((r) => ff.on('close', r));
       console.log('wrote', file, `${((Date.now() - t0) / 1000).toFixed(0)}s`);
     }

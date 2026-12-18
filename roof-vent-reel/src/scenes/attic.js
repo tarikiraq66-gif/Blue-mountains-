@@ -4,7 +4,8 @@
 // deck and leaves through a raised vent; the attic turns cold while the home stays warm.
 import * as THREE from 'three';
 import { Pipeline, remap, easeInOut, easeOut, col, clamp, lerp, makeNoise2D, worldUV } from '../lib/core.js';
-import { makeSky, makeEnvironment, addLights, makeGround, makeForest, scatter, makeHills, makeSnowfall } from '../lib/world.js';
+import { makeForest, scatter, makeSnowfall, makeDiorama } from '../lib/world.js';
+import { setupDusk } from '../lib/style.js';
 import { Builder, materials, makeRaisedVent, makeSnowSlab } from '../lib/models.js';
 import { Flow } from '../lib/flow.js';
 import { v3 } from '../lib/overlay.js';
@@ -24,13 +25,11 @@ export default {
   async build({ renderer, W: VW, H: VH, overlay, clean }) {
     const M = materials();
     const scene = new THREE.Scene();
-    const sunDir = v3(0.55, 0.55, 0.6);
-    scene.environment = makeEnvironment(renderer, { sunDir });
-    scene.environmentIntensity = 0.42;
-    scene.fog = new THREE.Fog(col('#cfe3f3'), 120, 520);
-    const sky = makeSky({ sunDir, top: '#3f7fc4', mid: '#86b6e0', horizon: '#cfe3f3' });
-    scene.add(sky);
-    addLights(scene, { sunDir, sunIntensity: 3.4, shadowBox: 16, shadowCenter: v3(0, 3, -5), hemiIntensity: 0.4, mapSize: 2048 });
+    const env = setupDusk(scene, renderer, { keyDir: v3(0.5, 0.72, 0.62), keyIntensity: 2.1, hemiIntensity: 0.75, shadowBox: 16, shadowCenter: v3(0, 3, -5), fogNear: 200, fogFar: 700, backdrop: { glowY: 0.58, glowW: 0.22 } });
+    // the lived-in floor glows warm against the blue night
+    const homeLight = new THREE.PointLight(col('#ffb266'), 14, 12, 2);
+    homeLight.position.set(0.5, 2.9, -3.2);
+    scene.add(homeLight);
 
     // ---------------------------------------------------------------- dimensions
     const W = 8.4, D = 10, F = 0.9, Hw = 3.9, pitch = 0.62, oh = 0.7;
@@ -39,12 +38,12 @@ export default {
     const deckY = (x) => ridge - Math.abs(x) * pitch;     // underside line of the roof deck
     const Z0 = 0, Zb = -D;
 
-    const sidingMat = new THREE.MeshStandardMaterial({ map: tex.siding('#8ea4b5'), roughness: 0.8 });
+    const sidingMat = new THREE.MeshStandardMaterial({ map: tex.batten('#eef0ee'), roughness: 0.8 });
     const paintMat = new THREE.MeshStandardMaterial({ color: col('#efe1c8'), roughness: 0.9, emissive: col('#ff9a4a'), emissiveIntensity: 0.12 });
     const cutMat = new THREE.MeshStandardMaterial({ color: col('#f1ede6'), roughness: 0.8 });
     const woodMat = new THREE.MeshStandardMaterial({ map: tex.wood(), roughness: 0.75 });
     const osbMat = new THREE.MeshStandardMaterial({ map: tex.osb(), roughness: 0.85 });
-    const shingleMat = new THREE.MeshStandardMaterial({ map: tex.shingles(), roughness: 0.82 });
+    const shingleMat = new THREE.MeshStandardMaterial({ map: tex.shingles('#2b2e33'), roughness: 0.82 });
     const floorMat = new THREE.MeshStandardMaterial({ map: tex.floor(), roughness: 0.6, emissive: col('#ff8f3a'), emissiveIntensity: 0.08 });
     const soffitMat = new THREE.MeshStandardMaterial({ map: tex.soffit(), roughness: 0.6 });
     const baffleMat = new THREE.MeshStandardMaterial({ color: col('#bfe3f2'), roughness: 0.6 });
@@ -213,14 +212,17 @@ export default {
     scene.add(warmVol);
 
     // surroundings
-    scene.add(makeGround({ amp: 0.3, flat: (x, z) => clamp((Math.hypot(x, z + 5) - 9) / 8) }));
+    const slab = makeDiorama({ w: 24, d: 21, depth: 4.2, seed: 6 });
+    slab.position.set(0, 0, -4.2);
+    scene.add(slab);
     const bank = makeSnowSlab(W + 2.2, 0.5, 1.2, { seed: 9, r: 0.4 });
     bank.position.set(0, 0, 0.3); bank.scale.z = 0.8;
     scene.add(bank);
-    scene.add(makeForest(scatter(90, { x0: -110, x1: 110, z0: -140, z1: -45, seed: 13, minS: 1.0, maxS: 2.0 }), { seed: 3 }));
-    scene.add(makeForest(scatter(16, { x0: -34, x1: 34, z0: -30, z1: 4, seed: 14, avoid: [[-15, 15, -30, 8]], minS: 0.9, maxS: 1.5 }), { seed: 4 }));
-    scene.add(makeHills({ z: -260, count: 8, height: 70 }));
-    const snowfall = makeSnowfall({ count: 5000, box: [40, 26, 46], center: [3, 9, 4], size: 0.07, fall: 1.3, wind: 0.5, viewportHeight: VH, fov: 30 });
+    scene.add(makeForest([
+      ...scatter(9, { x0: -11, x1: 11, z0: -14.2, z1: -12, seed: 13, minS: 0.6, maxS: 0.95 }),
+      { x: -9.6, z: -8, s: 0.8 }, { x: 9.8, z: -9, s: 0.85 }, { x: -10, z: -2.5, s: 0.6 }, { x: 10.2, z: -3.5, s: 0.65 },
+    ], { seed: 3 }));
+    const snowfall = makeSnowfall({ count: 1800, box: [34, 24, 36], center: [2, 9, 0], size: 0.07, fall: 1.3, wind: 0.5, viewportHeight: VH, fov: 30 });
     scene.add(snowfall);
 
     // ---------------------------------------------------------------- airflow
@@ -252,13 +254,13 @@ export default {
       ];
       exhaust.push({ curve: new THREE.CatmullRomCurve3(pts, false, 'centripetal'), t0: 3.25 + (i % 3) * 0.05, speed: 2.8, count: 45, jitter: 0.14, size: 0.13 });
     }
-    const flowIn = new Flow(intake, { color: '#7fe3ff', intensity: 3.2, viewportHeight: VH, fov: 26, trail: 14, trailGap: 0.011 });
-    const flowOut = new Flow(exhaust, { color: '#aeeeff', intensity: 2.8, viewportHeight: VH, fov: 26, trail: 12, trailGap: 0.016 });
+    const flowIn = new Flow(intake, { color: '#7fe3ff', intensity: 2.2, viewportHeight: VH, fov: 26, trail: 14, trailGap: 0.011 });
+    const flowOut = new Flow(exhaust, { color: '#aeeeff', intensity: 1.6, viewportHeight: VH, fov: 26, trail: 12, trailGap: 0.016 });
     scene.add(flowIn.points, flowOut.points);
 
     // ---------------------------------------------------------------- camera
-    const camera = new THREE.PerspectiveCamera(26, VW / VH, 0.5, 700);
-    const pipeline = new Pipeline(renderer, VW, VH, { bloom: { strength: 0.6, radius: 0.5, threshold: 1.5 }, vignette: 0.32 });
+    const camera = new THREE.PerspectiveCamera(26, VW / VH, 0.5, 900);
+    const pipeline = new Pipeline(renderer, VW, VH, { bloom: { strength: 0.65, radius: 0.55, threshold: 1.2 }, vignette: 0.36, saturation: 1.08 });
     const lookA = v3(1.7, 4.35, -1.2), lookB = v3(0.7, 5.2, -3.2);
     const look = v3(0, 0, 0);
     const camPos = (t) => {
@@ -305,12 +307,12 @@ export default {
         camera.lookAt(look);
         camera.updateMatrixWorld();
         snowfall.update(t);
-        sky.material.uniforms.uTime.value = t;
+        env.update(t);
         insulation.scale.y = Math.max(0.02, easeOut(remap(t, 0.15, 1.7)));
         flowIn.update(t);
         flowOut.update(t);
         coldMat.opacity = 0.11 * easeInOut(remap(t, 3.35, 4.1));
-        return {};
+        return { exposure: 1.05 };
       },
     };
   },

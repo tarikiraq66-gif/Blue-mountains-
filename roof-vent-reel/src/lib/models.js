@@ -194,14 +194,20 @@ export function makeHouse(o = {}) {
     windowRows = [1.25, 4.3], windowCols = [-4.3, -1.5, 1.5, 4.3], bottomCols = [-4.3, -2.2, 2.2, 4.3], winW = 1.15, winH = 1.6,
     warm = [], door = true, chimney = { x: 3.6, z: -1.3, w: 0.95 },
     snow = {}, shutters = true, sideWindows = true, heat = 0.3, vents = [],
+    roofTint = '#3b3f45', trimColor = null, windowStyle = 'classic', porch = null, doorStyle = 'classic',
+    chimneyTint = '#8a3a2a', chimneyMortar = '#cbbfae', frameColor = '#15171a',
   } = o;
+  const modern = windowStyle === 'modern';
+  const T = trimColor ? new THREE.MeshStandardMaterial({ color: col(trimColor), roughness: 0.5 }) : M.trim;
+  const frameMat = modern ? new THREE.MeshStandardMaterial({ color: col(frameColor), roughness: 0.45, metalness: 0.2 }) : M.trim;
+  const cedar = new THREE.MeshStandardMaterial({ map: tex.wood('#b9774a'), roughness: 0.6 });
   const g = new THREE.Group();
   const b = new Builder();
   const wallMat = new THREE.MeshStandardMaterial({
-    map: wall === 'brick' ? tex.brick(wallTint) : tex.siding(wallTint),
+    map: wall === 'brick' ? tex.brick(wallTint) : wall === 'batten' ? tex.batten(wallTint) : tex.siding(wallTint),
     roughness: 0.88,
   });
-  const brickChim = new THREE.MeshStandardMaterial({ map: tex.brick('#8a3a2a'), roughness: 0.9 });
+  const brickChim = new THREE.MeshStandardMaterial({ map: tex.brick(chimneyTint, chimneyMortar), roughness: 0.9 });
   const theta = Math.atan(pitch);
   const rise = (D / 2) * pitch;
 
@@ -225,6 +231,14 @@ export function makeHouse(o = {}) {
       const gg = new THREE.BoxGeometry(w, h, d).translate(px, py, pz);
       b.add(gg, mat, m);
     };
+    if (modern) {
+      part(winW + 0.16, winH + 0.16, 0.12, frameMat, 0, winH / 2, 0.02);
+      part(winW, winH, 0.05, warmOne ? M.glassWarm : M.glass, 0, winH / 2, 0.07);
+      part(0.05, winH, 0.04, frameMat, 0, winH / 2, 0.1);
+      part(winW, 0.05, 0.04, frameMat, 0, winH * 0.64, 0.1);
+      part(winW + 0.3, 0.07, 0.18, frameMat, 0, -0.06, 0.1);
+      return;
+    }
     part(winW + 0.2, winH + 0.2, 0.1, M.trim, 0, winH / 2, 0.02);
     part(winW, winH, 0.05, warmOne ? M.glassWarm : M.glass, 0, winH / 2, 0.06);
     part(0.05, winH, 0.04, M.trim, 0, winH / 2, 0.1);
@@ -242,17 +256,49 @@ export function makeHouse(o = {}) {
     for (const x of (ri === 0 && door ? bottomCols : windowCols)) addWindow(x, y + foundation * 0.4, D / 2, 'front');
   });
   if (sideWindows) for (const s of [-1, 1]) for (const y of windowRows) addWindow((s * W) / 2, y + foundation * 0.4, 0, s < 0 ? 'left' : 'right');
-  if (door) {
+  if (door && doorStyle === 'wood') {
+    b.box(1.45, 2.55, 0.14, frameMat, 0, foundation + 1.22, D / 2 + 0.03);
+    b.box(1.15, 2.35, 0.1, cedar, 0, foundation + 1.15, D / 2 + 0.07);
+    b.box(0.22, 1.5, 0.04, M.glassWarm, 0.3, foundation + 1.4, D / 2 + 0.13);
+    if (!porch) b.box(2.2, 0.2, 1.1, M.concrete, 0, foundation - 0.12, D / 2 + 0.55);
+  } else if (door) {
     b.box(1.5, 2.6, 0.14, M.trim, 0, foundation + 1.25, D / 2 + 0.03);
     b.box(1.1, 2.3, 0.1, M.door, 0, foundation + 1.15, D / 2 + 0.07);
     b.box(2.2, 0.2, 1.1, M.concrete, 0, foundation - 0.12, D / 2 + 0.55);
     b.box(2.4, 0.12, 0.9, M.trim, 0, foundation + 2.85, D / 2 + 0.4);
   }
+  // covered front porch: cedar posts and ceiling, dark metal shed roof
+  let porchInfo = null;
+  if (porch) {
+    const pw = porch.w ?? 7, pd = porch.d ?? 2.2, ph = porch.h ?? 3.2, z0 = D / 2, zf = D / 2 + pd;
+    b.box(pw, 0.22, pd, cedar, 0, foundation * 0.85, z0 + pd / 2, { uv: 1 });
+    b.box(2.0, 0.16, 0.6, cedar, 0, foundation * 0.4, zf + 0.3, { uv: 1 });
+    const posts = porch.posts ?? [-pw / 2 + 0.2, -1.1, 1.1, pw / 2 - 0.2];
+    for (const px of posts) b.box(0.24, ph - foundation, 0.24, cedar, px, foundation + (ph - foundation) / 2, zf - 0.2, { uv: 1 });
+    b.box(pw + 0.1, 0.3, 0.3, cedar, 0, ph, zf - 0.2, { uv: 1 });
+    const drop = 0.5, ang = Math.atan2(drop, pd + 0.4);
+    b.box(pw + 0.5, 0.1, (pd + 0.45) / Math.cos(ang), cedar, 0, ph + 0.18 + drop / 2, z0 + (pd + 0.4) / 2, { rx: ang });
+    const pr = new THREE.Mesh(new THREE.BoxGeometry(pw + 0.6, 0.12, (pd + 0.5) / Math.cos(ang)), new THREE.MeshStandardMaterial({ color: col('#24272c'), roughness: 0.4, metalness: 0.5 }));
+    pr.position.set(0, ph + 0.3 + drop / 2, z0 + (pd + 0.4) / 2);
+    pr.rotation.x = ang;
+    pr.castShadow = true; pr.receiveShadow = true; pr.userData.heat = heat;
+    g.add(pr);
+    const ps = makeSnowSlab(pw + 0.4, 0.22, (pd + 0.35) / Math.cos(ang), { seed: 77, r: 0.12 });
+    ps.position.set(0, ph + 0.36 + drop / 2, z0 + (pd + 0.4) / 2);
+    ps.rotation.x = ang;
+    g.add(ps);
+    // lantern + warm spill light under the porch
+    b.box(0.22, 0.34, 0.16, M.glassWarm, -1.0, foundation + 2.05, D / 2 + 0.12);
+    const pl = new THREE.PointLight(col('#ffb766'), porch.light ?? 7, 9, 2);
+    pl.position.set(0, ph - 0.4, z0 + pd * 0.6);
+    g.add(pl);
+    porchInfo = { light: pl, w: pw, d: pd, h: ph };
+  }
   // eave trim
   const ye = H - ohEave * pitch, ze = D / 2 + ohEave, Wr = W + 2 * ohSide;
   for (const s of [1, -1]) {
-    b.box(Wr, 0.26, 0.06, M.trim, 0, ye - 0.1, s * ze);
-    b.box(Wr, 0.12, 0.14, M.trim, 0, ye - 0.16, s * (ze + 0.08));
+    b.box(Wr, 0.26, 0.06, T, 0, ye - 0.1, s * ze);
+    b.box(Wr, 0.12, 0.14, T, 0, ye - 0.16, s * (ze + 0.08));
   }
   // chimney
   if (chimney) {
@@ -266,7 +312,7 @@ export function makeHouse(o = {}) {
 
   // roof slopes
   const L = (D / 2 + ohEave) / Math.cos(theta);
-  const shingleMat = new THREE.MeshStandardMaterial({ map: tex.shingles(), roughness: 0.82 });
+  const shingleMat = new THREE.MeshStandardMaterial({ map: tex.shingles(roofTint), roughness: 0.82 });
   const soffitMat = new THREE.MeshStandardMaterial({ color: col('#e9ebe8'), roughness: 0.7 });
   const slopes = [];
   for (const s of [1, -1]) {
@@ -279,7 +325,7 @@ export function makeHouse(o = {}) {
     outer.add(frame);
     const rg = new THREE.BoxGeometry(Wr, roofT, L);
     worldUV(rg, 1);
-    const roof = new THREE.Mesh(rg, [M.trim, M.trim, shingleMat, soffitMat, M.trim, M.trim]);
+    const roof = new THREE.Mesh(rg, [T, T, shingleMat, porch ? cedar : soffitMat, T, T]);
     roof.castShadow = true; roof.receiveShadow = true;
     roof.userData.heat = heat + 0.05;
     frame.add(roof);
@@ -323,7 +369,7 @@ export function makeHouse(o = {}) {
     }
     ventObjs.push(holder);
   }
-  g.userData = { W, D, H, rise, theta, L, Wr, ye, ze };
+  g.userData = { W, D, H, rise, theta, L, Wr, ye, ze, porch: porchInfo };
   return { group: g, front: slopes[0].layer, back: slopes[1].layer, frontFrame: slopes[0].frame, slopes, vents: ventObjs, info: g.userData };
 }
 

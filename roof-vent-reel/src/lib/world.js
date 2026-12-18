@@ -4,6 +4,8 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { rng, makeNoise2D, fbm, col } from './core.js';
 import * as tex from './textures.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { makeSnowSlab } from './models.js';
 
 // --------------------------------------------------------------------------- sky
 const SKY_VERT = /* glsl */ `
@@ -16,14 +18,14 @@ void main() {
 const SKY_FRAG = /* glsl */ `
 uniform vec3 uTop, uMid, uHorizon, uSun;
 uniform vec3 uSunDir;
-uniform float uCloud, uTime;
+uniform float uCloud, uTime, uSpread;
 varying vec3 vDir;
 float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float noise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
   return mix(mix(hash(i), hash(i+vec2(1,0)), f.x), mix(hash(i+vec2(0,1)), hash(i+vec2(1,1)), f.x), f.y); }
 float fbm(vec2 p){ float s = 0.0, a = 0.5; for (int i = 0; i < 5; i++){ s += a*noise(p); p *= 2.1; a *= 0.5; } return s; }
 void main() {
-  float h = clamp(vDir.y, -0.2, 1.0);
+  float h = clamp(vDir.y * uSpread, -0.2, 1.0);
   vec3 c = mix(uHorizon, uMid, smoothstep(0.0, 0.22, h));
   c = mix(c, uTop, smoothstep(0.18, 0.75, h));
   float sd = max(dot(normalize(vDir), normalize(uSunDir)), 0.0);
@@ -39,13 +41,13 @@ void main() {
 
 export function makeSky({
   top = '#5d8fc0', mid = '#9dc0de', horizon = '#dde9f2', sun = '#fff1d6',
-  sunDir = new THREE.Vector3(0.5, 0.35, -0.6), cloud = 0.8, radius = 900,
+  sunDir = new THREE.Vector3(0.5, 0.35, -0.6), cloud = 0.8, radius = 900, spread = 1,
 } = {}) {
   const m = new THREE.ShaderMaterial({
     uniforms: {
       uTop: { value: col(top) }, uMid: { value: col(mid) }, uHorizon: { value: col(horizon) },
       uSun: { value: col(sun) }, uSunDir: { value: sunDir.clone().normalize() },
-      uCloud: { value: cloud }, uTime: { value: 0 },
+      uCloud: { value: cloud }, uTime: { value: 0 }, uSpread: { value: spread },
     },
     vertexShader: SKY_VERT, fragmentShader: SKY_FRAG,
     side: THREE.BackSide, depthWrite: false, fog: false,
@@ -284,4 +286,91 @@ export function makeSnowfall({
   pts.userData.thermalHide = true;
   pts.update = (t) => { m.uniforms.uTime.value = t + 10; };
   return pts;
+}
+
+// ------------------------------------------------------------------ diorama + stars
+/** A floating slab of snowy ground with an earth cross-section on its sides. Top surface at y ~ 0. */
+export function makeDiorama({ w = 40, d = 30, depth = 4, seed = 3, snowT = 0.45, heat = 0.1 } = {}) {
+  const g = new THREE.Group();
+  const geo = new RoundedBoxGeometry(w, depth, d, 3, 0.35);
+  geo.translate(0, -depth / 2 - 0.12, 0);
+  const pos = geo.attributes.position, nor = geo.attributes.normal;
+  const uv = new Float32Array(pos.count * 2);
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    const u = Math.abs(nor.getX(i)) > Math.abs(nor.getZ(i)) ? z : x;
+    uv[i * 2] = u / 8;
+    uv[i * 2 + 1] = (y + depth + 0.12) / depth * 0.93;
+  }
+  geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  const earthMat = new THREE.MeshStandardMaterial({ map: tex.earth(), roughness: 0.95 });
+  const block = new THREE.Mesh(geo, earthMat);
+  block.receiveShadow = true;
+  block.userData.heat = 0.05;
+  g.add(block);
+  const top = makeSnowSlab(w + 0.25, snowT, d + 0.25, { seed, r: 0.32, bump: 0.05, seg: 0.25 });
+  top.position.y = -snowT + 0.04;
+  top.userData.heat = heat;
+  g.add(top);
+  g.userData = { w, d, depth };
+  return g;
+}
+
+/** Star field on the upper sky dome (screen-sized points). */
+export function makeStars({ count = 900, radius = 420, seed = 8, size = 2.2 } = {}) {
+  const r = rng(seed);
+  const p = new Float32Array(count * 3), a = new Float32Array(count);
+  for (let i = 0; i < count; i++) {
+    const u = r() * Math.PI * 2, v = 0.12 + Math.pow(r(), 0.7) * 0.88;
+    const cy = v, sy = Math.sqrt(1 - cy * cy);
+    p.set([Math.cos(u) * sy * radius, cy * radius, Math.sin(u) * sy * radius], i * 3);
+    a[i] = 0.25 + r() * r() * 0.75;
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(p, 3));
+  geo.setAttribute('alpha', new THREE.BufferAttribute(a, 1));
+  const m = new THREE.ShaderMaterial({
+    uniforms: { uSize: { value: size }, uTime: { value: 0 } },
+    vertexShader: `attribute float alpha; varying float vA; uniform float uSize, uTime;
+      void main(){ vec4 mv = modelViewMatrix * vec4(position,1.0); gl_Position = projectionMatrix * mv;
+        float tw = 0.75 + 0.25 * sin(uTime * 2.0 + position.x * 0.37 + position.z * 0.11);
+        vA = alpha * tw * smoothstep(0.05, 0.35, position.y / ${radius.toFixed(1)}); gl_PointSize = uSize * (0.6 + alpha); }`,
+    fragmentShader: `varying float vA; void main(){ vec2 q = gl_PointCoord - 0.5; float d = dot(q,q);
+        gl_FragColor = vec4(vec3(1.0, 0.97, 0.92) * 2.2, vA * smoothstep(0.25, 0.0, d)); }`,
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false,
+  });
+  const pts = new THREE.Points(geo, m);
+  pts.frustumCulled = false;
+  pts.renderOrder = -9;
+  pts.userData.thermalHide = true;
+  pts.update = (t) => { m.uniforms.uTime.value = t; };
+  return pts;
+}
+
+/** Screen-space dusk gradient behind a floating diorama (independent of camera pitch). */
+export function makeBackdrop({ top = '#081231', mid = '#203c78', glow = '#dd9478', bottom = '#1b1d45', glowY = 0.5, glowW = 0.2, glowK = 0.9 } = {}) {
+  const m = new THREE.ShaderMaterial({
+    uniforms: {
+      uTop: { value: col(top) }, uMid: { value: col(mid) }, uGlow: { value: col(glow) }, uBottom: { value: col(bottom) },
+      uGlowY: { value: glowY }, uGlowW: { value: glowW }, uGlowK: { value: glowK },
+    },
+    vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+    fragmentShader: `uniform vec3 uTop, uMid, uGlow, uBottom; uniform float uGlowY, uGlowW, uGlowK; varying vec2 vUv;
+      void main(){
+        float y = vUv.y;
+        vec3 c = mix(uBottom, uMid, smoothstep(0.0, uGlowY, y));
+        c = mix(c, uTop, smoothstep(uGlowY, 1.0, y));
+        float g = exp(-pow((y - uGlowY) / uGlowW, 2.0));
+        float rx = vUv.x - 0.5;
+        c += uGlow * g * uGlowK * (0.6 + 0.4 * exp(-rx * rx * 5.0));
+        gl_FragColor = vec4(c, 1.0);
+      }`,
+    depthWrite: false, depthTest: false, fog: false,
+  });
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), m);
+  mesh.frustumCulled = false;
+  mesh.renderOrder = -20;
+  mesh.userData.isBackdrop = true;
+  mesh.userData.heat = 0;
+  return mesh;
 }

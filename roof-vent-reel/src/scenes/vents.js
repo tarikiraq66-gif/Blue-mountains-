@@ -4,7 +4,8 @@
 // reveals a raised louvered vent standing clear of the same snow, breathing freely.
 import * as THREE from 'three';
 import { Pipeline, remap, easeInOut, easeOut, col, clamp, lerp, pulse, makeNoise2D, fbm } from '../lib/core.js';
-import { makeSky, makeEnvironment, addLights, makeGround, makeForest, scatter, makeHills, makeSnowfall } from '../lib/world.js';
+import { makeGround, makeForest, scatter, makeHills, makeSnowfall } from '../lib/world.js';
+import { setupDusk, DUSK } from '../lib/style.js';
 import { materials, makeRaisedVent, makeLowVent, SnowLayer } from '../lib/models.js';
 import { Flow } from '../lib/flow.js';
 import { v3 } from '../lib/overlay.js';
@@ -25,19 +26,14 @@ export default {
     const M = materials();
     const scene = new THREE.Scene();
     const sunDir = v3(-0.75, 0.55, 0.3);
-    scene.environment = makeEnvironment(renderer, { sunDir });
-    scene.environmentIntensity = 0.45;
-    scene.fog = new THREE.Fog(col('#cfe3f3'), 40, 300);
-    const sky = makeSky({ sunDir, top: '#3a7bc4', mid: '#85b5e0', horizon: '#d2e5f4' });
-    scene.add(sky);
-    addLights(scene, { sunDir, sunIntensity: 3.6, shadowBox: 7, shadowCenter: v3(0, 0, 0), hemiIntensity: 0.42, mapSize: 2048, bias: -0.0002 });
+    const env = setupDusk(scene, renderer, { keyDir: sunDir, keyIntensity: 2.6, hemiIntensity: 0.8, envIntensity: 0.6, shadowBox: 7, shadowCenter: v3(0, 0, 0), bias: -0.0002, fogNear: 40, fogFar: 300, glowDir: v3(-0.95, 0.05, 0.3), skySpread: 2.2, sky: { horizon: '#8a86b8', mid: '#3d5797', top: '#0f1a42', sun: '#ffb08a', cloud: 0.12 } });
 
     // roof frame: local x across, z down-slope (towards camera), y = roof normal
     const pitch = 0.58, theta = Math.atan(pitch);
     const roof = new THREE.Group();
     roof.rotation.x = theta;
     scene.add(roof);
-    const shingleMat = new THREE.MeshStandardMaterial({ map: tex.shingles(), roughness: 0.82 });
+    const shingleMat = new THREE.MeshStandardMaterial({ map: tex.shingles('#2b2e33'), roughness: 0.82 });
     const OFF = 3.4, LEN = 14;
     const deck = new THREE.Mesh(new THREE.BoxGeometry(30, 0.1, LEN), [M.trim, M.trim, shingleMat, M.trim, M.trim, M.trim]);
     deck.material[2].map.repeat.set(30, LEN);
@@ -84,8 +80,8 @@ export default {
     ground.position.y = -9;
     scene.add(ground);
     scene.add(makeForest(scatter(150, { x0: -70, x1: 70, z0: -90, z1: -16, seed: 31, minS: 1.6, maxS: 2.8 }), { seed: 9, y: () => -9 }));
-    scene.add(makeHills({ z: -260, count: 8, height: 55 }));
-    const snowfall = makeSnowfall({ count: 9000, box: [24, 16, 28], center: [0, 3, 0], size: 0.05, fall: 1.7, wind: 0.6, viewportHeight: H, fov: 32, near: 1.6 });
+    scene.add(makeHills({ z: -260, count: 8, height: 55, color: '#41557f' }));
+    const snowfall = makeSnowfall({ count: 6000, box: [24, 16, 28], center: [0, 3, 0], size: 0.05, fall: 1.7, wind: 0.6, viewportHeight: H, fov: 32, near: 1.6 });
     scene.add(snowfall);
 
     // warm air trying to escape the buried vent (stalls under the snow)
@@ -182,7 +178,7 @@ export default {
         camera.updateMatrixWorld();
         snowfall.update(t);
         snowfall.material.uniforms.uOpacity.value = lerp(1.0, 0.7, remap(t, 1.3, 2.6));
-        sky.material.uniforms.uTime.value = t;
+        env.update(t);
 
         const acc = easeInOut(remap(t, 0.25, 1.35));
         moundK = acc;
